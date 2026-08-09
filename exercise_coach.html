@@ -1,0 +1,1200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>AI Form Coach</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        #videoContainer {
+            position: relative;
+            width: 100%;
+        }
+
+        #webcam {
+            width: 100%;
+            border-radius: 12px;
+            transform: scaleX(-1);
+        }
+
+        #outputCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            transform: scaleX(-1);
+        }
+
+        button {
+            transition: 0.2s;
+        }
+    </style>
+</head>
+
+<body class="bg-gray-900 text-white min-h-screen p-6">
+
+    <div class="w-full max-w-6xl mx-auto">
+
+        <h1 class="text-4xl font-bold mb-2">
+            AI Form Coach
+        </h1>
+
+        <p class="text-gray-400 mb-8">
+            Your personal squat, push-up and running assistant.
+        </p>
+
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+
+            <!-- LEFT SIDE -->
+            <div class="lg:col-span-2">
+
+                <label class="block mb-2 text-lg">
+                    Select Exercise
+                </label>
+
+                <select
+                    id="exerciseSelect"
+                    class="w-full bg-gray-800 border border-gray-600 rounded-lg p-4 mb-6 text-white"
+                >
+                    <option value="squat">Squat</option>
+                    <option value="pushup">Push-up</option>
+                    <option value="running">Running</option>
+                </select>
+
+
+                <!-- CAMERA -->
+                <div id="videoContainer" class="bg-gray-800 rounded-lg overflow-hidden">
+
+                    <video
+                        id="webcam"
+                        autoplay
+                        playsinline
+                    ></video>
+
+                    <canvas id="outputCanvas"></canvas>
+
+                </div>
+
+
+                <!-- RUNNING TRACKER -->
+                <div id="runTracker" style="display: none;" class="bg-gray-800 p-6 rounded-lg">
+
+                    <h2 class="text-2xl font-bold mb-4">
+                        Running Tracker
+                    </h2>
+
+                    <p class="mb-2">
+                        Distance:
+                        <span id="distance">0.00 km</span>
+                    </p>
+
+                    <p class="mb-2">
+                        Approx. Speed:
+                        <span id="speed">0.0 km/h</span>
+                    </p>
+
+                    <p class="mb-4">
+                        Time:
+                        <span id="runTime">00:00</span>
+                    </p>
+
+                    <div class="flex gap-4">
+
+                        <button
+                            id="startRunButton"
+                            class="bg-green-600 hover:bg-green-700 px-5 py-3 rounded-lg font-bold"
+                        >
+                            Start Run
+                        </button>
+
+                        <button
+                            id="stopRunButton"
+                            class="bg-red-600 hover:bg-red-700 px-5 py-3 rounded-lg font-bold"
+                        >
+                            Stop Run
+                        </button>
+
+                    </div>
+
+                </div>
+
+
+                <!-- MAIN BUTTONS -->
+                <div class="mt-6 flex gap-4">
+
+                    <button
+                        id="webcamButton"
+                        class="bg-blue-600 hover:bg-blue-700 px-8 py-3 rounded-lg font-bold"
+                    >
+                        Start Coaching
+                    </button>
+
+                    <button
+                        id="resetButton"
+                        class="bg-red-600 hover:bg-red-700 px-8 py-3 rounded-lg font-bold"
+                    >
+                        Reset
+                    </button>
+
+                </div>
+
+            </div>
+
+
+            <!-- RIGHT SIDE -->
+            <div class="bg-gray-800 rounded-lg p-6 shadow-2xl">
+
+                <h2 class="text-2xl font-bold border-b border-gray-700 pb-3 mb-5">
+                    Live Feedback
+                </h2>
+
+                <p class="text-gray-400 uppercase text-sm">
+                    Rep Count
+                </p>
+
+                <p
+                    id="repCount"
+                    class="text-6xl font-bold text-cyan-400 mb-6"
+                >
+                    0
+                </p>
+
+
+                <p class="text-gray-400 uppercase text-sm">
+                    Form Correction
+                </p>
+
+                <p
+                    id="feedbackText"
+                    class="text-xl text-yellow-300 font-semibold mb-6"
+                >
+                    Loading AI model...
+                </p>
+
+
+                <hr class="border-gray-700 mb-5">
+
+
+                <h2 class="text-2xl font-bold mb-3">
+                    How it works:
+                </h2>
+
+                <p
+                    id="howItWorksText"
+                    class="text-gray-300 mb-3"
+                >
+                    Select an exercise. The AI analyzes your body posture.
+                </p>
+
+                <ul
+                    id="howItWorksList"
+                    class="list-disc list-inside text-gray-400"
+                >
+                    <li>Counts repetitions</li>
+                    <li>Checks body posture</li>
+                    <li>Provides live feedback</li>
+                </ul>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <script type="module">
+
+        import {
+            PoseLandmarker,
+            FilesetResolver,
+            DrawingUtils
+        } from
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+
+        // ==============================
+        // DOM ELEMENTS
+        // ==============================
+
+        const video = document.getElementById("webcam");
+        const canvasElement = document.getElementById("outputCanvas");
+        const canvasCtx = canvasElement.getContext("2d");
+
+        const webcamButton =
+            document.getElementById("webcamButton");
+
+        const resetButton =
+            document.getElementById("resetButton");
+
+        const exerciseSelect =
+            document.getElementById("exerciseSelect");
+
+        const repCountElement =
+            document.getElementById("repCount");
+
+        const feedbackTextElement =
+            document.getElementById("feedbackText");
+
+        const runTracker =
+            document.getElementById("runTracker");
+
+        const videoContainer =
+            document.getElementById("videoContainer");
+
+        const runTimeElement =
+            document.getElementById("runTime");
+
+        const distanceElement =
+            document.getElementById("distance");
+
+        const speedElement =
+            document.getElementById("speed");
+
+        const startRunButton =
+            document.getElementById("startRunButton");
+
+        const stopRunButton =
+            document.getElementById("stopRunButton");
+
+        const howItWorksText =
+            document.getElementById("howItWorksText");
+
+        const howItWorksList =
+            document.getElementById("howItWorksList");
+
+
+        // ==============================
+        // VARIABLES
+        // ==============================
+
+        let poseLandmarker;
+        let webcamRunning = false;
+        let currentExercise = "squat";
+
+        let repCounter = 0;
+
+        let squatState = "up";
+        let pushupState = "up";
+
+        let lastVideoTime = -1;
+
+
+        // RUNNING VARIABLES
+        let runSeconds = 0;
+        let runTimer = null;
+
+        let watchId = null;
+
+        let lastLatitude = null;
+        let lastLongitude = null;
+
+        let totalDistance = 0;
+
+
+        // ==============================
+        // LOAD AI MODEL
+        // ==============================
+
+        async function createPoseLandmarker() {
+
+            try {
+
+                feedbackTextElement.innerText =
+                    "Loading AI model...";
+
+                const vision =
+                    await FilesetResolver.forVisionTasks(
+                        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+                    );
+
+
+                poseLandmarker =
+                    await PoseLandmarker.createFromOptions(
+                        vision,
+                        {
+                            baseOptions: {
+                                modelAssetPath:
+                                "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task",
+                                delegate: "GPU"
+                            },
+
+                            runningMode: "VIDEO",
+
+                            numPoses: 1
+                        }
+                    );
+
+
+                feedbackTextElement.innerText =
+                    "Model ready. Select an exercise and click Start Coaching.";
+
+                console.log("AI Model Loaded Successfully");
+
+            }
+
+            catch (error) {
+
+                console.error(error);
+
+                feedbackTextElement.innerText =
+                    "AI model failed to load.";
+
+            }
+
+        }
+
+
+        createPoseLandmarker();
+
+
+        // ==============================
+        // CALCULATE ANGLE
+        // ==============================
+
+        function calculateAngle(a, b, c) {
+
+            const radians =
+                Math.atan2(
+                    c.y - b.y,
+                    c.x - b.x
+                )
+                -
+                Math.atan2(
+                    a.y - b.y,
+                    a.x - b.x
+                );
+
+
+            let angle =
+                Math.abs(radians * 180 / Math.PI);
+
+
+            if (angle > 180) {
+
+                angle = 360 - angle;
+
+            }
+
+            return angle;
+
+        }
+
+
+        // ==============================
+        // EXERCISE CHANGE
+        // ==============================
+
+        exerciseSelect.addEventListener(
+            "change",
+            selectExercise
+        );
+
+
+        function selectExercise() {
+
+            currentExercise =
+                exerciseSelect.value;
+
+
+            // STOP RUNNING TIMER
+            stopRun();
+
+
+            // STOP CAMERA IF RUNNING
+            if (webcamRunning) {
+
+                stopCamera();
+
+            }
+
+
+            // RESET VALUES
+            repCounter = 0;
+
+            squatState = "up";
+
+            pushupState = "up";
+
+            repCountElement.innerText = "0";
+
+
+            if (currentExercise === "running") {
+
+                runTracker.style.display =
+                    "block";
+
+                videoContainer.style.display =
+                    "none";
+
+                feedbackTextElement.innerText =
+                    "Ready for Running. Click Start Coaching or Start Run.";
+
+                howItWorksText.innerText =
+                    "Tracks your running time and distance using GPS.";
+
+                howItWorksList.innerHTML = `
+                    <li>Tracks running time</li>
+                    <li>Calculates approximate distance</li>
+                    <li>Calculates approximate speed</li>
+                `;
+
+            }
+
+            else {
+
+                runTracker.style.display =
+                    "none";
+
+                videoContainer.style.display =
+                    "block";
+
+
+                if (currentExercise === "squat") {
+
+                    feedbackTextElement.innerText =
+                        "Ready for Squats. Click Start Coaching.";
+
+                    howItWorksText.innerText =
+                        "Analyzes your squat posture and counts repetitions.";
+
+                    howItWorksList.innerHTML = `
+                        <li>Counts reps when you stand up</li>
+                        <li>Checks squat depth</li>
+                        <li>Provides posture feedback</li>
+                    `;
+
+                }
+
+                else {
+
+                    feedbackTextElement.innerText =
+                        "Ready for Push-ups. Click Start Coaching.";
+
+                    howItWorksText.innerText =
+                        "Analyzes your push-up posture and counts repetitions.";
+
+                    howItWorksList.innerHTML = `
+                        <li>Counts push-up repetitions</li>
+                        <li>Checks arm movement</li>
+                        <li>Provides posture feedback</li>
+                    `;
+
+                }
+
+            }
+
+        }
+
+
+        // ==============================
+        // START COACHING / CAMERA
+        // ==============================
+
+        async function enableCam() {
+
+
+            // RUNNING
+            if (currentExercise === "running") {
+
+                startRun();
+
+                return;
+
+            }
+
+
+            // AI MODEL CHECK
+            if (!poseLandmarker) {
+
+                feedbackTextElement.innerText =
+                    "AI model is still loading...";
+
+                return;
+
+            }
+
+
+            // STOP CAMERA
+            if (webcamRunning) {
+
+                stopCamera();
+
+                return;
+
+            }
+
+
+            try {
+
+                const stream =
+                    await navigator.mediaDevices.getUserMedia(
+                        {
+                            video: true
+                        }
+                    );
+
+
+                video.srcObject = stream;
+
+
+                video.addEventListener(
+                    "loadeddata",
+                    predictWebcam
+                );
+
+
+                webcamRunning = true;
+
+
+                webcamButton.innerText =
+                    "Stop Coaching";
+
+
+                feedbackTextElement.innerText =
+                    "AI coaching started.";
+
+            }
+
+            catch (error) {
+
+                console.error(error);
+
+                feedbackTextElement.innerText =
+                    "Camera access denied.";
+
+            }
+
+        }
+
+
+        // ==============================
+        // STOP CAMERA
+        // ==============================
+
+        function stopCamera() {
+
+            webcamRunning = false;
+
+
+            webcamButton.innerText =
+                "Start Coaching";
+
+
+            if (video.srcObject) {
+
+                video.srcObject
+                    .getTracks()
+                    .forEach(
+                        track => track.stop()
+                    );
+
+            }
+
+
+            video.pause();
+
+            video.srcObject = null;
+
+
+            canvasCtx.clearRect(
+                0,
+                0,
+                canvasElement.width,
+                canvasElement.height
+            );
+
+
+            feedbackTextElement.innerText =
+                "Coaching paused.";
+
+        }
+
+
+        // ==============================
+        // AI CAMERA DETECTION
+        // ==============================
+
+        async function predictWebcam() {
+
+            if (!webcamRunning) {
+
+                return;
+
+            }
+
+
+            const nowInMs =
+                performance.now();
+
+
+            if (lastVideoTime !== video.currentTime) {
+
+                lastVideoTime =
+                    video.currentTime;
+
+
+                const results =
+                    poseLandmarker.detectForVideo(
+                        video,
+                        nowInMs
+                    );
+
+
+                canvasElement.width =
+                    video.videoWidth;
+
+
+                canvasElement.height =
+                    video.videoHeight;
+
+
+                canvasCtx.save();
+
+
+                const drawingUtils =
+                    new DrawingUtils(canvasCtx);
+
+
+                if (
+                    results.landmarks &&
+                    results.landmarks.length > 0
+                ) {
+
+                    for (
+                        const landmarks
+                        of results.landmarks
+                    ) {
+
+                        drawingUtils.drawLandmarks(
+                            landmarks,
+                            {
+                                radius: 4
+                            }
+                        );
+
+
+                        drawingUtils.drawConnectors(
+                            landmarks,
+                            PoseLandmarker.POSE_CONNECTIONS
+                        );
+
+
+                        if (
+                            currentExercise === "squat"
+                        ) {
+
+                            detectSquat(
+                                landmarks
+                            );
+
+                        }
+
+
+                        else if (
+                            currentExercise === "pushup"
+                        ) {
+
+                            detectPushup(
+                                landmarks
+                            );
+
+                        }
+
+                    }
+
+                }
+
+
+                canvasCtx.restore();
+
+            }
+
+
+            if (webcamRunning) {
+
+                window.requestAnimationFrame(
+                    predictWebcam
+                );
+
+            }
+
+        }
+
+
+        // ==============================
+        // SQUAT DETECTION
+        // ==============================
+
+        function detectSquat(landmarks) {
+
+            const leftHip =
+                landmarks[23];
+
+            const leftKnee =
+                landmarks[25];
+
+            const leftAnkle =
+                landmarks[27];
+
+
+            const kneeAngle =
+                calculateAngle(
+                    leftHip,
+                    leftKnee,
+                    leftAnkle
+                );
+
+
+            if (
+                kneeAngle < 110 &&
+                squatState === "up"
+            ) {
+
+                squatState = "down";
+
+                feedbackTextElement.innerText =
+                    "Good! Now stand up.";
+
+            }
+
+
+            if (
+                kneeAngle > 160 &&
+                squatState === "down"
+            ) {
+
+                squatState = "up";
+
+                repCounter++;
+
+                repCountElement.innerText =
+                    repCounter;
+
+
+                feedbackTextElement.innerText =
+                    "Good squat!";
+
+            }
+
+        }
+
+
+        // ==============================
+        // PUSH-UP DETECTION
+        // ==============================
+
+        function detectPushup(landmarks) {
+
+            const shoulder =
+                landmarks[11];
+
+            const elbow =
+                landmarks[13];
+
+            const wrist =
+                landmarks[15];
+
+
+            const armAngle =
+                calculateAngle(
+                    shoulder,
+                    elbow,
+                    wrist
+                );
+
+
+            if (
+                armAngle < 90 &&
+                pushupState === "up"
+            ) {
+
+                pushupState = "down";
+
+                feedbackTextElement.innerText =
+                    "Good. Push up.";
+
+            }
+
+
+            if (
+                armAngle > 150 &&
+                pushupState === "down"
+            ) {
+
+                pushupState = "up";
+
+                repCounter++;
+
+                repCountElement.innerText =
+                    repCounter;
+
+
+                feedbackTextElement.innerText =
+                    "Good push-up!";
+
+            }
+
+        }
+
+
+        // ==============================
+        // RUNNING START
+        // ==============================
+
+        function startRun() {
+
+
+            if (runTimer) {
+
+                return;
+
+            }
+
+
+            feedbackTextElement.innerText =
+                "Running started!";
+
+            startRunButton.innerText =
+                "Running...";
+
+
+            runTimer =
+                setInterval(
+                    () => {
+
+                        runSeconds++;
+
+
+                        const minutes =
+                            Math.floor(
+                                runSeconds / 60
+                            );
+
+
+                        const seconds =
+                            runSeconds % 60;
+
+
+                        runTimeElement.innerText =
+                            String(minutes)
+                            .padStart(2, "0")
+                            +
+                            ":"
+                            +
+                            String(seconds)
+                            .padStart(2, "0");
+
+                    },
+
+                    1000
+                );
+
+
+            // GPS TRACKING
+            if (
+                navigator.geolocation
+            ) {
+
+                watchId =
+                    navigator.geolocation.watchPosition(
+
+                        updateLocation,
+
+                        () => {
+
+                            feedbackTextElement.innerText =
+                                "Running started. GPS permission unavailable.";
+
+                        },
+
+                        {
+                            enableHighAccuracy: true,
+                            maximumAge: 0
+                        }
+
+                    );
+
+            }
+
+        }
+
+
+        // ==============================
+        // UPDATE GPS
+        // ==============================
+
+        function updateLocation(position) {
+
+            const latitude =
+                position.coords.latitude;
+
+            const longitude =
+                position.coords.longitude;
+
+
+            if (
+                lastLatitude !== null &&
+                lastLongitude !== null
+            ) {
+
+                const distance =
+                    calculateDistance(
+                        lastLatitude,
+                        lastLongitude,
+                        latitude,
+                        longitude
+                    );
+
+
+                totalDistance += distance;
+
+
+                distanceElement.innerText =
+                    (
+                        totalDistance / 1000
+                    ).toFixed(2)
+                    +
+                    " km";
+
+
+                const speed =
+                    position.coords.speed;
+
+
+                if (speed !== null) {
+
+                    speedElement.innerText =
+                        (speed * 3.6)
+                        .toFixed(1)
+                        +
+                        " km/h";
+
+                }
+
+            }
+
+
+            lastLatitude =
+                latitude;
+
+            lastLongitude =
+                longitude;
+
+        }
+
+
+        // ==============================
+        // CALCULATE DISTANCE
+        // ==============================
+
+        function calculateDistance(
+            lat1,
+            lon1,
+            lat2,
+            lon2
+        ) {
+
+            const R = 6371000;
+
+
+            const dLat =
+                (
+                    lat2 - lat1
+                )
+                *
+                Math.PI / 180;
+
+
+            const dLon =
+                (
+                    lon2 - lon1
+                )
+                *
+                Math.PI / 180;
+
+
+            const a =
+                Math.sin(
+                    dLat / 2
+                )
+                *
+                Math.sin(
+                    dLat / 2
+                )
+                +
+                Math.cos(
+                    lat1 * Math.PI / 180
+                )
+                *
+                Math.cos(
+                    lat2 * Math.PI / 180
+                )
+                *
+                Math.sin(
+                    dLon / 2
+                )
+                *
+                Math.sin(
+                    dLon / 2
+                );
+
+
+            const c =
+                2
+                *
+                Math.atan2(
+                    Math.sqrt(a),
+                    Math.sqrt(1 - a)
+                );
+
+
+            return R * c;
+
+        }
+
+
+        // ==============================
+        // STOP RUN
+        // ==============================
+
+        function stopRun() {
+
+            if (runTimer) {
+
+                clearInterval(
+                    runTimer
+                );
+
+                runTimer = null;
+
+            }
+
+
+            if (
+                watchId !== null
+            ) {
+
+                navigator.geolocation
+                    .clearWatch(
+                        watchId
+                    );
+
+                watchId = null;
+
+            }
+
+
+            startRunButton.innerText =
+                "Start Run";
+
+
+            if (
+                currentExercise === "running"
+            ) {
+
+                feedbackTextElement.innerText =
+                    "Run stopped.";
+
+            }
+
+        }
+
+
+        // ==============================
+        // RESET
+        // ==============================
+
+        function resetCounter() {
+
+            repCounter = 0;
+
+            squatState = "up";
+
+            pushupState = "up";
+
+
+            repCountElement.innerText =
+                "0";
+
+
+            // RESET RUNNING
+            stopRun();
+
+
+            runSeconds = 0;
+
+            totalDistance = 0;
+
+            lastLatitude = null;
+
+            lastLongitude = null;
+
+
+            runTimeElement.innerText =
+                "00:00";
+
+
+            distanceElement.innerText =
+                "0.00 km";
+
+
+            speedElement.innerText =
+                "0.0 km/h";
+
+
+            if (
+                currentExercise === "running"
+            ) {
+
+                feedbackTextElement.innerText =
+                    "Running tracker reset.";
+
+            }
+
+            else {
+
+                feedbackTextElement.innerText =
+                    "Counter reset. Ready to start.";
+
+            }
+
+        }
+
+
+        // ==============================
+        // EVENT LISTENERS
+        // ==============================
+
+        webcamButton.addEventListener(
+            "click",
+            enableCam
+        );
+
+
+        resetButton.addEventListener(
+            "click",
+            resetCounter
+        );
+
+
+        startRunButton.addEventListener(
+            "click",
+            startRun
+        );
+
+
+        stopRunButton.addEventListener(
+            "click",
+            stopRun
+        );
+
+
+    </script>
+
+</body>
+</html>
